@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>智慧庫存查詢</title>
+  <style>
+    :root {
+      --primary-color: #2563eb;
+      --bg-color: #f3f4f6;
+      --card-bg: #ffffff;
+      --text-main: #1f2937;
+      --text-sub: #6b7280;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: var(--bg-color);
+      margin: 0;
+      padding: 20px;
+      color: var(--text-main);
+    }
+
+    .container { max-width: 900px; margin: 0 auto; }
+
+    .search-header {
+      background: var(--card-bg);
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+      margin-bottom: 20px;
+      text-align: center;
+    }
+
+    h2 { margin: 0 0 15px 0; color: var(--text-main); font-size: 1.5rem; }
+
+    .input-group { display: flex; gap: 10px; }
+
+    input[type="text"] {
+      flex: 1;
+      padding: 12px 15px;
+      border: 2px solid #e5e7eb;
+      border-radius: 8px;
+      font-size: 16px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input[type="text"]:focus { border-color: var(--primary-color); }
+
+    button {
+      background-color: var(--primary-color);
+      color: white;
+      border: none;
+      padding: 12px 24px;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:disabled { background-color: #ccc; }
+
+    .hint { font-size: 0.85rem; color: var(--text-sub); margin-top: 8px; text-align: left; }
+    
+    #loading { display: none; margin-top: 20px; text-align: center; color: var(--text-sub); }
+    
+    /* 表格樣式 */
+    .table-wrapper {
+      background: var(--card-bg);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+      display: none;
+    }
+
+    table { width: 100%; border-collapse: collapse; }
+    th { background-color: #f8fafc; color: var(--text-sub); font-weight: 600; text-align: left; padding: 12px 10px; border-bottom: 1px solid #e2e8f0; font-size: 0.9rem; }
+    td { padding: 12px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; font-size: 0.95rem; }
+    tr:last-child td { border-bottom: none; }
+    
+    .source-tag { font-size: 0.75rem; color: #fff; background-color: #9ca3af; padding: 2px 6px; border-radius: 4px; display: inline-block; }
+    .stock-tag { display: inline-block; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 0.9rem; }
+    .stock-ok { background-color: #dcfce7; color: #166534; }
+    .stock-low { background-color: #fee2e2; color: #991b1b; }
+
+    /* 手機版 (Card View) */
+    @media (max-width: 768px) {
+      .table-wrapper { background: transparent; box-shadow: none; }
+      thead { display: none; }
+      tbody, tr, td { display: block; width: 100%; }
+      
+      tr {
+        background: var(--card-bg);
+        margin-bottom: 15px;
+        border-radius: 12px;
+        padding: 15px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        border: 1px solid #e5e7eb;
+        position: relative;
+      }
+
+      /* 讓來源標籤浮動在右上角 */
+      td[data-label="來源"] {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        padding: 0;
+        border: none;
+        width: auto;
+      }
+
+      td {
+        padding: 6px 0;
+        border-bottom: 1px solid #f3f4f6;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        text-align: right;
+      }
+      
+      td:last-child { border-bottom: none; }
+
+      td::before {
+        content: attr(data-label);
+        font-weight: 600;
+        color: var(--text-sub);
+        margin-right: 10px;
+        min-width: 60px;
+        text-align: left;
+      }
+      
+      /* 強調重點資訊 */
+      td[data-label="品名"] { text-align: left; display: block; font-weight: 500; font-size: 1.1rem; color: var(--text-main); margin-top: 15px; }
+      td[data-label="品名"]::before { display: none; } /* 品名不顯示標籤 */
+      
+      td[data-label="SKU"] { color: var(--text-sub); font-family: monospace; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div class="search-header">
+    <h2>📦 智慧庫存查詢</h2>
+    <div class="input-group">
+      <input type="text" id="searchInput" placeholder="輸入 SKU 或商品關鍵字..." autocomplete="off">
+      <button id="searchBtn" onclick="doSearch()">查詢</button>
+    </div>
+    <div class="hint">💡 系統會自動搜尋所有廠商工作表 (輸入至少 3 碼)</div>
+  </div>
+
+  <div id="loading">🔍 全庫搜尋中，請稍候...</div>
+
+  <div id="resultArea" class="table-wrapper"></div>
+</div>
+
+<script>
+  var input = document.getElementById("searchInput");
+  input.addEventListener("keypress", function(e) { if (e.key === "Enter") doSearch(); });
+
+  function doSearch() {
+    var query = input.value.trim();
+    if (!query) return;
+
+    var btn = document.getElementById('searchBtn');
+    var loading = document.getElementById('loading');
+    var resultDiv = document.getElementById('resultArea');
+
+    btn.disabled = true;
+    loading.style.display = 'block';
+    resultDiv.style.display = 'none';
+    resultDiv.innerHTML = '';
+
+    // 呼叫後端
+    google.script.run
+      .withSuccessHandler(showResults)
+      .withFailureHandler(function(err) {
+        alert("錯誤：" + err);
+        btn.disabled = false;
+        loading.style.display = 'none';
+      })
+      .searchInventory(query);
+  }
+
+  function showResults(data) {
+    document.getElementById('searchBtn').disabled = false;
+    document.getElementById('loading').style.display = 'none';
+    var resultDiv = document.getElementById('resultArea');
+    
+    if (!data || data.length === 0) {
+      resultDiv.style.display = 'block';
+      resultDiv.innerHTML = '<div style="padding:30px; text-align:center; color:#666;">❌ 查無資料，請嘗試其他關鍵字。</div>';
+      return;
+    }
+
+    var html = '<table><thead><tr>' +
+      '<th>來源</th>' +
+      '<th>SKU</th>' +
+      '<th>品名 / 型號</th>' +
+      '<th width="90">庫存</th>' +
+      '<th>售價</th>' +
+      '<th>備註</th>' +
+      '</tr></thead><tbody>';
+
+    data.forEach(function(row) {
+      var stockVal = parseInt(row.stock);
+      var stockClass = (stockVal > 0 || row.stock === "未標示") ? 'stock-ok' : 'stock-low';
+      var stockText = row.stock;
+      if (stockVal === 0) stockText = "缺貨";
+
+      // 組合顯示 名稱與型號，避免表格太寬
+      var nameDisplay = '<strong>' + row.name + '</strong>';
+      if (row.model && row.model !== row.name) {
+        nameDisplay += '<br><span style="font-size:0.85em; color:#666;">' + row.model + '</span>';
+      }
+
+      html += '<tr>';
+      html += '<td data-label="來源"><span class="source-tag">' + row.source + '</span></td>';
+      html += '<td data-label="SKU">' + row.sku + '</td>';
+      html += '<td data-label="品名">' + nameDisplay + '</td>';
+      html += '<td data-label="庫存"><span class="stock-tag ' + stockClass + '">' + stockText + '</span></td>';
+      html += '<td data-label="售價">' + row.price + '</td>';
+      html += '<td data-label="備註">' + row.note + '</td>';
+      html += '</tr>';
+    });
+
+    html += '</tbody></table>';
+    resultDiv.innerHTML = html;
+    resultDiv.style.display = 'block';
+  }
+</script>
+
+</body>
+</html>
